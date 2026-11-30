@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SBCT · procedimentos IFR em 3D</title>
+<link href="https://fonts.googleapis.com/css2?family=B612:wght@400;700&family=B612+Mono:wght@400;700&display=swap" rel="stylesheet">
+<script>
+// Inside the Claude app preview (sandboxed srcdoc) Cesium workers and map tiles are blocked: tell the user how to open it.
+if(location.href==='about:srcdoc'||/claudeusercontent/.test(location.origin)){
+  window.__preview=true;
+  addEventListener('DOMContentLoaded',()=>{const d=document.createElement('div');
+    d.style.cssText='position:fixed;inset:0;z-index:99;display:grid;place-items:center;background:#05070a;color:#e9eef5;font:16px/1.5 system-ui,sans-serif;padding:24px;text-align:center';
+    d.innerHTML='<div style="max-width:520px"><b style="font-size:20px">Abra este arquivo no navegador</b><p>A pré-visualização do app bloqueia o mapa 3D. Baixe o arquivo <b>sbct_ifr_gmaps.html</b> e abra pela pasta Downloads com dois cliques (Chrome ou Edge).</p></div>';
+    document.body.appendChild(d)});
+}
+</script>
+<style>
+:root{--glass:rgba(12,16,22,.82);--ink:#e9eef5;--dim:#9aa7b6;--line:rgba(255,255,255,.12);
+--ini:#5ec8ff;--int:#ffd447;--fin:#ff4fe6;--mis:#35f0c8;--obs:#ff6b5e}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#000;color:var(--ink);font:14px/1.45 B612,system-ui,sans-serif;overflow:hidden}
+#map{position:absolute;inset:0}
+
+.panel{position:absolute;top:12px;left:12px;width:340px;max-height:calc(100% - 200px);overflow:auto;background:var(--glass);
+backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:12px;padding:14px 16px;z-index:5}
+.panel h1{font-size:19px;margin:0 0 2px;letter-spacing:.2px}
+.sub{color:var(--dim);font-size:12.5px;margin-bottom:10px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0 10px}
+.grid div{background:rgba(255,255,255,.05);border-radius:8px;padding:5px 7px}
+.grid b{display:block;font:700 14px "B612 Mono",monospace}
+.grid span{font-size:11px;color:var(--dim)}
+h2{font-size:13px;margin:12px 0 6px;color:var(--dim);font-weight:400}
+.leg{display:flex;align-items:center;gap:8px;font-size:13px;margin:3px 0}
+.sw{width:26px;height:4px;border-radius:2px;flex:none}
+.dash{background:repeating-linear-gradient(90deg,var(--mis) 0 6px,transparent 6px 10px)!important}
+.btns{display:flex;flex-wrap:wrap;gap:6px}
+button{font:13px B612,sans-serif;color:var(--ink);background:rgba(255,255,255,.08);border:1px solid var(--line);
+border-radius:8px;padding:8px 10px;min-height:36px;cursor:pointer}
+button:hover{background:rgba(255,255,255,.16)}button:focus-visible{outline:2px solid var(--int)}
+button.on{background:var(--fin);color:#16001a;border-color:transparent;font-weight:700}
+button.play{background:#ffd447;color:#1d1600;border:0;font-weight:700}
+label.tg{display:flex;align-items:center;gap:7px;font-size:13px;margin:4px 0;cursor:pointer}
+input[type=range]{width:100%}
+.note{font-size:11.5px;color:var(--dim);margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+#hud{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:var(--glass);border:1px solid var(--line);
+border-radius:10px;padding:8px 14px;z-index:5;display:none;max-width:min(560px,calc(100% - 380px));text-align:center}
+#hud .r{display:flex;gap:16px;justify-content:center;font:700 15px "B612 Mono",monospace}
+#hud .r i{font-style:normal;color:var(--dim);font-weight:400;font-size:11px;margin-right:4px}
+#hud .t{font-size:12.5px;margin-top:4px;color:#dfe6ee}
+#prof{position:absolute;left:12px;right:12px;bottom:28px;height:150px;background:var(--glass);border:1px solid var(--line);
+border-radius:12px;z-index:5}
+#prof svg{position:absolute;inset:0;width:100%;height:100%}
+#tog{display:none;position:absolute;top:12px;left:12px;z-index:6}
+#load{position:absolute;inset:0;display:grid;place-items:center;z-index:9;background:#05070a;font-size:15px}
+@media(max-width:760px){
+ .panel{top:auto;bottom:186px;left:8px;right:8px;width:auto;max-height:45vh}
+ .panel.hide{display:none}#tog{display:block}
+ #hud{top:56px;max-width:calc(100% - 16px);width:calc(100% - 16px)}
+ #prof{left:8px;right:8px;height:130px}
+}
+
+.panel{width:360px}
+details{border-top:1px solid var(--line);padding-top:6px;margin-top:8px}
+summary{cursor:pointer;font-size:13px;color:var(--dim);display:flex;align-items:center;gap:6px;list-style:none}
+summary::before{content:'▸';font-size:11px}details[open] summary::before{content:'▾'}
+summary .mini{margin-left:auto;font-size:11px;padding:3px 7px;min-height:0}
+label.proc{display:flex;align-items:center;gap:8px;font-size:13px;margin:5px 0;cursor:pointer;min-height:28px}
+label.proc input{width:16px;height:16px;flex:none}
+select{width:100%;font:14px B612,sans-serif;padding:8px;border-radius:8px;background:rgba(0,0,0,.4);color:var(--ink);border:1px solid var(--line);margin-bottom:6px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-bottom:6px;background:rgba(0,0,0,.35);padding:4px;border-radius:10px}.seg button{border:0;background:transparent;font-weight:700;min-height:34px}.seg button.on{background:#ffd447;color:#1d1600}
+.seg.cat button.on{background:#5ec8ff;color:#001a26}
+#plist{margin-top:8px;border-top:1px solid var(--line);padding-top:6px}
+.lh{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dim);margin-bottom:4px}.lh span{margin-right:auto}
+.mini{font-size:11px;padding:3px 7px;min-height:0}
+.pi{padding:4px 0 6px;border-bottom:1px solid rgba(255,255,255,.06)}
+.pn{font-weight:700}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0 0 24px}
+.chip{font-size:12px;padding:4px 8px;min-height:28px;border-radius:14px}
+.chip.on{background:#ffd447;color:#1d1600;border-color:transparent;font-weight:700}
+.selbox{display:flex;align-items:center;gap:8px;font-size:13px;background:rgba(255,255,255,.05);border-radius:8px;padding:7px 9px;margin-bottom:6px}
+#banner{position:absolute;left:50%;bottom:190px;transform:translateX(-50%);z-index:8;background:#b3261e;color:#fff;padding:10px 14px;border-radius:10px;max-width:520px;font-size:13px;display:none}
+#map{position:absolute;inset:0}gmp-map-3d{width:100%;height:100%;display:block}
+#keybox{position:fixed;inset:0;z-index:50;display:none;place-items:center;background:#05070a}
+#keybox .k{max-width:520px;background:var(--glass);border:1px solid var(--line);border-radius:14px;padding:22px}
+#keybox input{width:100%;font:15px "B612 Mono",monospace;padding:10px;border-radius:8px;border:1px solid var(--line);background:rgba(0,0,0,.4);color:var(--ink);margin:10px 0}
+#rot{font-size:11px;padding:3px 8px;min-height:0;margin-top:6px}
+.flybox{margin:8px 0 6px;padding:8px;border:1px solid #2a3442;border-radius:8px;background:#0e141c}
+.flybox .btns{margin-top:6px}
+.seg.cat button.ic{display:flex;align-items:center;justify-content:center;gap:6px}
+#nav{position:absolute;right:14px;top:50%;transform:translateY(-50%);z-index:6;display:flex;flex-direction:column;gap:6px;align-items:center;background:var(--glass);border:1px solid var(--line);border-radius:12px;padding:6px}
+#nav button{width:38px;height:34px;padding:0;font-size:18px;line-height:1;display:grid;place-items:center}
+#nav button[data-nav="n"]{width:44px;height:44px;border-radius:50%}
+#nav .nr{display:flex;gap:4px}
+#navN{transition:transform .12s linear}
+.tl{display:flex;align-items:center;gap:8px;margin-top:8px}.tl input{flex:1;accent-color:#ffd447}#tlv{font:12px "B612 Mono",monospace;color:var(--dim);white-space:nowrap}
+#psvg{cursor:ew-resize}
+.seg.cam button.on{background:#35f0c8;color:#00261c}
+.seg.ac button{display:flex;flex-direction:column;line-height:1.15;padding:4px}.seg.ac small{font-weight:400;font-size:10.5px;opacity:.8}.seg.ac button.on{background:#fff;color:#111}
+/* compact panel: fits a 1080p screen at 100% */
+.panel{padding:10px 12px;width:330px}
+.panel h1{font-size:16px;margin:0 0 4px}
+.panel h2{font-size:11px;margin:6px 0 3px;text-transform:uppercase;letter-spacing:.6px}
+.seg{margin-bottom:4px;padding:3px;gap:3px}
+.seg button{min-height:28px;padding:3px 6px;font-size:12.5px}
+.seg.ac button{min-height:34px}
+.pi{padding:1px 0 3px}
+.proc{margin:2px 0;min-height:22px;font-size:12.5px}
+.chip{min-height:24px;padding:2px 8px}
+.lh{margin:4px 0 2px;font-size:11px}
+#plist{max-height:30vh;overflow:auto}
+.flybox{margin:6px 0 0;padding:6px 8px}
+.selbox{padding:5px 8px;margin-bottom:4px;font-size:12.5px}
+.tg{margin:2px 0;font-size:12.5px}
+.flybox .btns{margin-top:4px}
+.flybox button{min-height:30px;padding:5px 10px}
+.tl{margin-top:4px}
+#camTog{width:44px;height:44px;border-radius:50%;padding:0;display:grid;place-items:center}#camTog .i-north{display:none}#camTog.north .i-north{display:block}#camTog.north .i-follow{display:none}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="banner"></div>
+<div id="keybox"><div class="k"><b style="font-size:18px">Chave do Google Maps</b>
+<p style="color:var(--dim);font-size:13.5px">Cole a chave de API do Google Cloud com a <b>Maps JavaScript API</b> ativada. Ela fica salva só neste navegador. Para não precisar colar, edite a linha <code>const MAPS_KEY=''</code> no início do script.</p>
+<input id="keyIn" placeholder="AIza..." autocomplete="off"><button class="play" id="keyGo">Abrir mapa 3D</button></div></div>
+<button id="tog">☰ Painel</button>
+<div class="panel" id="panel">
+ <h1>SBCT · procedimentos IFR</h1>
+ <h2>Pista em uso</h2>
+ <div class="seg"><button data-r="15" class="on">RWY 15</button><button data-r="33">RWY 33</button><button data-r="all">Ambas</button></div>
+ <div class="seg cat"><button data-c="IAC" class="ic"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M3 5l9 7" stroke="currentColor" stroke-width="2" stroke-dasharray="2 2" fill="none"/><path d="M14 13.5l4 3.2-1 1.2-4.6-2.4-2 .9-.7-.9 1.4-1.6-.5-1 1-.4z" fill="currentColor"/><path d="M4 21h16" stroke="currentColor" stroke-width="2.4"/></svg><span>APP</span></button><button data-c="STAR" class="ic"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M3 4l6 6M21 4l-6 6M12 2v7" stroke="currentColor" stroke-width="2" fill="none"/><path d="M12 9l-3 3h6z" fill="currentColor"/><circle cx="12" cy="17" r="4" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="12" cy="17" r="1.3" fill="currentColor"/></svg><span>STAR</span></button><button data-c="SID" class="ic"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M3 20h9" stroke="currentColor" stroke-width="2.4"/><path d="M12 17l8-9" stroke="currentColor" stroke-width="2" stroke-dasharray="2 2" fill="none"/><path d="M20 4l1 5-5-1z" fill="currentColor"/><path d="M6 16l3-3" stroke="currentColor" stroke-width="2"/></svg><span>SID</span></button></div>
+<input type="checkbox" id="follow" hidden>
+ <h2>Aeronave</h2>
+ <div class="seg ac"><button data-ac="b738"><b>B737-800</b><small>branco · laranja</small></button><button data-ac="a320"><b>A320</b><small>branco · índigo</small></button><button data-ac="e190"><b>E190</b><small>branco · azul</small></button></div>
+  <div id="plist" style="display:none"></div>
+ <div class="flybox">
+ <div class="selbox" id="selBox">Escolha uma transição na lista</div>
+ <label class="tg" id="maRow"><input type="checkbox" id="withMA" checked> Incluir aproximação perdida e espera</label>
+ <div class="btns"><button class="play" id="fly">▶ Voar</button><button id="stop">■ Parar</button></div>
+ <div class="tl"><input type="range" id="tl" min="0" max="1000" value="0" step="1"><span id="tlv">0.0 / 0.0 NM</span></div>
+ <label class="tg" style="margin-top:8px">Velocidade <input type="range" id="spd" min="2" max="60" value="15"> <span id="spdv" style="font-family:'B612 Mono'">×15</span></label>
+ </div>
+
+<div style="margin-top:6px;font-size:10.5px;color:#9aa7b6;line-height:1.35">Uso didático. Não usar para navegação real — consulte as cartas oficiais no AISWEB/DECEA.</div>
+</div>
+<div id="hud"><div class="r"><span><i>ALT</i><b id="hAlt">—</b></span><span><i>FALTA</i><b id="hDist">—</b></span></div><div class="t" id="hTxt"></div></div>
+<div id="nav"><button id="camTog" title="Alternar: acompanhar avião / norte para cima"><svg class="i-follow" viewBox="0 0 24 24" width="28" height="28"><circle cx="12" cy="12" r="10" fill="#1a73e8"/><path d="M12 5l5 12-5-2.6L7 17z" fill="#fff"/></svg><svg class="i-north" viewBox="0 0 24 24" width="30" height="30"><path d="M12 2l4 10h-8z" fill="#ff4b3e"/><path d="M12 22l4-10h-8z" fill="#c9d3df"/><text x="12" y="10.5" font-size="5" text-anchor="middle" fill="#fff" font-weight="700">N</text></svg></button>
+<div class="nr"><button data-nav="l" title="Girar à esquerda">⟲</button><button data-nav="r" title="Girar à direita">⟳</button></div>
+<div class="nr"><button data-nav="up" title="Inclinar (mais horizonte)">⤒</button><button data-nav="dn" title="Olhar mais de cima">⤓</button></div>
+<div class="nr"><button data-nav="zi" title="Aproximar">+</button><button data-nav="zo" title="Afastar">−</button></div></div>
+<div id="prof"><svg id="psvg"></svg></div>
+<script>
+const MAPS_KEY='AIzaSyCJ1s-EhfHSSV7YFalignJJhvqZoMb2Als';
+// ===== Official WGS-84 fixes — DECEA coding tables (AISWEB), AIRAC 2606A1/2607A1 =====
+const FIXSTR=`SIBUM 25:20:03.60 49:23:33.60
+TEDUG 25:24:17.40 49:18:51.00
+CT171 25:37:36.98 49:16:46.57
+DODRA 25:28:35.32 49:23:29.53
+SOVTA 25:19:57.56 49:14:13.57
+PULAR 25:27:48.60 49:14:54.60
+RWY15 25:31:19.53 49:10:58.49
+RWY33 25:32:10.10 49:10:01.87
+RWY11 25:31:41.85 49:10:48.59
+RWY29 25:31:43.62 49:09:44.19
+CTB 25:31:55.31 49:10:03.59
+ALGUD 25:43:32.06 49:06:45.96
+EDSUR 25:34:53.08 48:57:30.06
+OPVIS 25:39:12.00 49:02:08.40
+CT059 25:37:05.67 49:04:30.61
+BUVBA 25:35:41.40 49:06:05.40
+CT058 25:33:47.26 49:08:13.18
+CT173 25:32:04.28 49:09:55.03
+ANGOG 25:42:53.63 49:21:24.94
+DAKUD 25:39:39.44 49:02:40.13
+KOPVU 25:35:51.74 49:06:17.82
+CT172 25:33:48.92 49:08:15.14
+CT108 25:40:49.06 49:01:33.49
+CT107 25:40:58.99 49:01:23.98
+REPID 25:36:19.03 49:05:22.67
+CT113 25:33:47.15 49:08:13.07
+CTB13 25:40:16.99 49:00:55.35
+CTB17 25:40:26.20 49:00:44.99
+CT093 25:25:40.34 49:23:55.90
+CT029 25:36:58.80 49:24:19.20
+CT031 25:31:23.40 49:21:51.60
+CT032 25:31:32.40 49:16:19.80
+CT042 25:31:12.00 49:28:29.40
+DUBRI 25:38:48.06 48:56:56.59
+CT005 25:29:42.44 49:12:47.21
+ANLIV 25:24:31.05 49:19:04.99
+CTB14 25:23:30.46 49:20:18.69
+CTB15 25:23:26.79 49:20:23.15
+CTB16 25:31:14.57 49:10:53.31
+KUDOT 25:27:52.83 49:14:59.31
+CTB12 25:29:41.78 49:12:46.50
+CTB21 25:23:11.17 49:20:07.13
+CTB20 25:23:14.95 49:20:02.79
+CT112 25:29:42.46 49:12:47.23
+CT094 25:32:14.59 48:52:01.18
+CT096 25:37:45.85 48:56:35.41
+CT097 25:26:27.58 48:56:10.45
+CT098 25:29:15.09 48:57:24.68
+CT099 25:31:58.51 49:00:51.56
+CT056 25:32:02.58 48:58:38.97
+CT057 25:31:52.33 49:04:10.94
+BACOR 25:40:28.66 49:21:21.41
+DAGMA 25:23:21.08 48:58:47.37
+AKTER 25:29:45.37 48:55:32.79
+CT092 25:30:14.80 48:58:49.07
+TOSOT 25:31:03.67 49:04:16.28
+CTB22 25:31:52.34 49:09:43.56
+EGBOX 25:36:55.81 48:56:25.18
+EPDOL 25:29:34.89 49:24:58.87
+VASEM 25:30:57.08 49:16:16.11
+CTB23 25:31:48.18 49:10:49.29
+SEGDI 25:38:45.83 49:23:12.00
+BIVOD 25:21:22.58 49:19:45.76
+MUBOM 25:58:21.53 49:23:35.19
+PUNTO 25:33:59.40 50:03:33.60
+CT163 25:36:26.91 49:59:31.07
+CT162 25:47:47.69 49:40:58.33
+VUGUP 26:20:21.31 49:48:45.37
+CT161 26:12:04.72 49:39:15.29
+RAXIT 24:25:13.89 47:41:29.10
+EKAPU 24:58:48.13 48:15:51.33
+LIVEG 25:07:33.51 48:24:53.99
+LOKEP 25:14:40.63 48:33:21.17
+VUKUN 25:26:57.83 48:48:00.50
+GATUV 25:31:14.86 48:53:08.28
+UMGUL 23:44:37.73 49:32:08.92
+CT136 24:49:20.80 49:26:20.98
+CT138 25:12:17.35 49:24:16.09
+GEGOB 24:10:12.75 50:23:11.20
+CT168 24:59:49.20 49:36:13.22
+CT164 25:37:54.79 49:13:04.19
+PAPIP 24:35:47.98 50:41:11.75
+CT167 25:12:21.73 49:47:37.37
+CT166 25:21:34.43 49:33:57.07
+DALIG 25:02:31.62 49:38:40.60
+CT139 25:13:58.13 49:28:49.39
+CT131 25:03:34.03 48:26:29.41
+CT132 25:09:19.52 48:39:22.12
+CT133 25:12:54.70 48:47:28.81
+CT134 25:13:34.97 48:58:56.34
+CT137 24:59:36.94 49:25:25.18
+DODLU 25:35:28.69 49:30:57.02
+CT143 26:05:55.93 49:43:00.45
+CT144 25:53:26.97 49:38:03.09
+CT142 25:35:12.67 49:39:10.63
+KIGAT 25:36:44.82 49:22:55.68
+CT157 25:32:37.91 49:38:27.13
+EVSUP 25:17:26.70 50:34:38.37
+CT156 25:48:19.61 49:20:12.86
+SAVLU 26:06:51.50 49:15:50.71
+PONLU 26:31:37.84 49:02:43.89
+GILNO 24:53:27.20 49:56:14.07
+CT151 25:27:52.54 49:17:40.39
+CT154 25:17:11.41 49:30:05.22
+GRADE 25:08:10.85 48:51:49.55
+XONUG 24:20:53.37 48:09:32.86
+GIKLU 23:25:34.88 49:26:25.05
+AKPEN 24:30:51.14 48:46:09.77
+EDVEB 25:19:30.57 47:58:44.28
+CT123 25:32:10.80 48:55:41.79
+CT124 25:26:45.16 48:31:02.99
+CT126 25:27:13.18 48:56:59.61
+CT127 25:18:14.22 48:54:33.51
+EVMUK 25:26:25.11 49:33:47.52
+RORIB 25:16:47.24 49:51:39.69
+CT121 25:39:33.12 49:15:35.31
+CT122 25:35:10.98 49:21:39.49
+ISPEP 25:19:51.82 49:13:15.56
+CT152 25:19:49.20 48:47:43.69
+CT153 25:19:44.91 48:31:11.04`;
+
+// ===== Procedures, transcribed leg by leg from the coding tables =====
+// Leg syntax: TYPE [FIX[*=fictitious]] [course true] [altitude: +X at/above, -X at/below, @X at, RX recommended, Bhi/lo] [L|R] [role]
+// IF/TF/CF/DF/AF(DME arc on CTB)/CA/VA/VI/LTP/HM(hold: fix, inbound true, turn) — DER = departure end of runway
+const PROCS=[
+// ---------- RWY 15 approaches ----------
+{id:'ilsx15',k:'IAC',n:'ILS X CAT I & II RWY 15',rwy:'15',ils:'15',
+ trans:{SOVTA:['IF SOVTA +7500','TF TEDUG +6000'],DODRA:['IF DODRA +7500','TF TEDUG +6000'],SIBUM:['IF SIBUM +7500','TF TEDUG +6000']},
+ fin:['IF TEDUG +6000','CF PULAR R4620 FAF','LTP RWY15 @3026'],
+ ma:['CA 134.54 +3700','DF CT171 B8000/6000 R','HM CT171 314.66 L B8000/6000']},
+{id:'ilsz15',k:'IAC',n:'ILS Z / LOC Z CAT I & II RWY 15',rwy:'15',ils:'15',
+ trans:{DODRA:['IF DODRA +7500','AF CTB21* +6000 R','CF TEDUG +6000'],SOVTA:['IF SOVTA +7500','AF CTB20* +6000 L','CF TEDUG +6000']},
+ fin:['IF TEDUG +6000','CF PULAR R4620 FAF','CF CT112* R3759','LTP RWY15 @3026'],
+ ma:['CA 134.54 +3600','VI 284.58 R','CF ANGOG 223.14 B8000/6000','HM ANGOG 223.14 R B8000/6000']},
+{id:'rnpz15',k:'IAC',n:'RNP Z RWY 15',rwy:'15',
+ trans:{SOVTA:['IF SOVTA +7500','TF TEDUG +6000'],DODRA:['IF DODRA +7500','TF TEDUG +6000'],SIBUM:['IF SIBUM +7500','TF TEDUG +6000']},
+ fin:['IF TEDUG +6000','TF PULAR R4670 FAF','TF CT005* R3779','LTP RWY15 @3022'],
+ ma:['CA 134.53 +3700','DF CT171 B8000/6000 R','HM CT171 314.66 L B8000/6000']},
+{id:'vorz15',k:'IAC',n:'VOR Z RWY 15',rwy:'15',
+ trans:{SOVTA:['IF SOVTA +7500','AF CTB14* +5500 L','CF ANLIV +5500'],DODRA:['IF DODRA +7500','AF CTB15* +5500 R','CF ANLIV +5500']},
+ fin:['IF ANLIV +5500','CF KUDOT R4670 FAF','CF CTB12* R3779','LTP CTB16* @3022'],
+ ma:['CA 132.09 +3600','VI 284.58 R','CF ANGOG 223.14 B8000/6000','HM ANGOG 223.14 R B8000/6000']},
+// ---------- RWY 33 approaches ----------
+{id:'ilsw33',k:'IAC',n:'ILS W RWY 33',rwy:'33',ils:'33',
+ trans:{EDSUR:['IF EDSUR +7000','TF OPVIS +5500'],ALGUD:['IF ALGUD +7000','TF OPVIS +5500']},
+ fin:['IF OPVIS +5500','CF REPID R4920 FAF','LTP RWY33 @3040'],
+ ma:['CA 314.52 +3700','DF CT171 B8000/6000 L','HM CT171 134.66 R B8000/6000']},
+{id:'ilsy33',k:'IAC',n:'ILS Y / LOC Y RWY 33',rwy:'33',ils:'33',
+ trans:{ALGUD:['IF ALGUD +7000','AF CTB17* +5500 L','CF OPVIS +5500'],EDSUR:['IF EDSUR +7000','AF CTB13* +5500 R','CF OPVIS +5500']},
+ fin:['IF OPVIS +5500','CF REPID R4920 FAF','CF CT113* R3773','LTP RWY33 @3040'],
+ ma:['CA 314.54 +3600','VI 164.60 L','CF ANGOG 223.14 B8000/6000','HM ANGOG 223.14 R B8000/6000']},
+{id:'rnpy33',k:'IAC',n:'RNP Y RWY 33',rwy:'33',
+ trans:{EDSUR:['IF EDSUR +7000','TF OPVIS +5500'],ALGUD:['IF ALGUD +7000','TF OPVIS +5500']},
+ fin:['IF OPVIS +5500','TF CT059 +4900','TF BUVBA R4630 FAF','TF CT058* +3770','LTP RWY33 @3037'],
+ ma:['CA 314.59 +3700','DF CT171 B8000/6000 L','HM CT171 134.56 R B8000/6000']},
+{id:'vory33',k:'IAC',n:'VOR Y RWY 33',rwy:'33',
+ trans:{EDSUR:['IF EDSUR +7000','AF CT108* +5500 R','CF DAKUD +5500'],ALGUD:['IF ALGUD +7000','AF CT107* +5500 L','CF DAKUD +5500']},
+ fin:['IF DAKUD +5500','CF KOPVU R4630 FAF','CF CT172* +3770','LTP CT173* @3037'],
+ ma:['CA 320.00 +3600','VI 164.59 L','CF ANGOG 223.14 B8000/6000','HM ANGOG 223.14 R B8000/6000']},
+// ---------- RWY 11 / 29 approaches ----------
+{id:'rnp11',k:'IAC',n:'RNP RWY 11',rwy:'11',
+ trans:{CT029:['IF CT029 +7000','TF CT031 +5500'],CT042:['IF CT042 +7000','TF CT031 +5500'],CT093:['IF CT093 +7000','TF CT031 +5500']},
+ fin:['IF CT031 +5500','TF CT032 R4620 FAF','LTP RWY11 @3024'],
+ ma:['CA 91.78 +4000','DF DUBRI +7000 R','HM DUBRI 290.02 L +7000']},
+{id:'vor11',k:'IAC',n:'VOR RWY 11',rwy:'11',
+ trans:{SEGDI:['IF SEGDI +7000','AF EPDOL +5500 R'],DUBRI:['IF DUBRI +7000','AF EPDOL +5500 R'],BIVOD:['IF BIVOD +7000','AF EPDOL +5500 L']},
+ fin:['IF EPDOL +5500','CF VASEM R4620 FAF','LTP CTB23* @3024'],
+ ma:['CA 99.71 +4400','CF DUBRI 120.00 +7000','HM DUBRI 300.00 L +7000']},
+{id:'rnp29',k:'IAC',n:'RNP RWY 29',rwy:'29',
+ trans:{CT096:['IF CT096 +7200','TF CT056 +5800'],CT094:['IF CT094 +7200','TF CT056 +5800'],CT097:['IF CT097 +7200','TF CT098 +6500','TF CT056 +5800']},
+ fin:['IF CT056 +5800','TF CT099* +5500','TF CT057 R4620 FAF','LTP RWY29 @3014'],
+ ma:['CA 271.70 +4500','DF BACOR +7200 L','HM BACOR 50.09 R +7200']},
+{id:'vor29',k:'IAC',n:'VOR RWY 29',rwy:'29',
+ trans:{DAGMA:['IF DAGMA +7000','AF AKTER +6100 R'],EGBOX:['IF EGBOX +7000','AF AKTER +6100 L'],BACOR:['IF BACOR +7000','AF AKTER +6100 L']},
+ fin:['IF AKTER +6100','CF CT092* +5600','CF TOSOT R4610 FAF','LTP CTB22* @3014'],
+ ma:['CA 260.74 +3800','CF BACOR 230.17 +7000','HM BACOR 50.09 R +7000']},
+// ---------- STARs ----------
+{id:'mubom1b',k:'STAR',n:'MUBOM 1B RWY 33',rwy:'33',
+ trans:{PUNTO:['IF PUNTO','TF CT163','TF CT162 +16000','TF MUBOM -11000'],VUGUP:['IF VUGUP','TF CT161','TF MUBOM -11000']},
+ com:['TF ALGUD +7000 IAF']},
+{id:'raxit2b',k:'STAR',n:'RAXIT 2B RWY 33',rwy:'33',
+ com:['IF RAXIT','TF EKAPU','TF LIVEG -18000','TF LOKEP -15000','TF VUKUN +9000','TF GATUV +8000','TF EDSUR +7000 IAF']},
+{id:'dodra1b',k:'STAR',n:'DODRA 1B RWY 33',rwy:'33',
+ trans:{UMGUL:['IF UMGUL','TF CT136','TF CT138','TF DODRA +13000'],GEGOB:['IF GEGOB','TF CT168','TF CT138','TF DODRA +13000'],PAPIP:['IF PAPIP','TF CT167','TF CT166 +15000','TF DODRA +13000']},
+ com:['TF CT164 +9000','TF ALGUD +7000 IAF']},
+{id:'dalig1a',k:'STAR',n:'DALIG 1A RWY 15',rwy:'15',
+ trans:{PAPIP:['IF PAPIP','TF DALIG'],GEGOB:['IF GEGOB','TF DALIG']},
+ com:['TF CT139 +9000','TF SIBUM +7500 IAF']},
+{id:'raxit1a',k:'STAR',n:'RAXIT 1A RWY 15',rwy:'15',
+ com:['IF RAXIT','TF EKAPU B22000/20000','TF CT131 -18000','TF CT132','TF CT133 -11000','TF CT134','TF SOVTA +7500 IAF']},
+{id:'umgul1a',k:'STAR',n:'UMGUL 1A RWY 15',rwy:'15',
+ com:['IF UMGUL','TF CT136','TF CT137','TF CT138 +9000','TF SIBUM +7500 IAF']},
+{id:'dodlu1a',k:'STAR',n:'DODLU 1A RWY 15',rwy:'15',
+ trans:{VUGUP:['IF VUGUP','TF CT143','TF CT144','TF DODLU -8000'],PUNTO:['IF PUNTO','TF CT142 +9000','TF DODLU -8000']},
+ com:['TF DODRA +7500 IAF']},
+// ---------- SIDs ----------
+{id:'evmuk1a',k:'SID',n:'EVMUK 1A RWY 15',rwy:'15',
+ com:['DER RWY33','CA 134.55 +4000','DF CT121 R','TF CT122 +9000','TF EVMUK'],
+ trans:{GEGOB:['TF RORIB','TF GEGOB'],PAPIP:['TF RORIB','TF PAPIP'],EVSUP:['TF EVSUP']}},
+{id:'evmuk1c',k:'SID',n:'EVMUK 1C RWY 15',rwy:'15',
+ com:['DER RWY33','CA 134.55 +3500','DF CT122 -6500 R','TF EVMUK -6500'],
+ trans:{GEGOB:['TF RORIB','TF GEGOB'],PAPIP:['TF RORIB','TF PAPIP'],EVSUP:['TF EVSUP']}},
+{id:'edveb1a',k:'SID',n:'EDVEB 1A RWY 15',rwy:'15',
+ com:['DER RWY33','CA 134.55 +4000','DF CT123 +8000 L','TF CT124 +16000','TF EDVEB']},
+{id:'grade1a',k:'SID',n:'GRADE 1A RWY 15',rwy:'15',
+ com:['DER RWY33','CA 134.55 +4000','DF CT126 +8000 L','TF CT127 +12000','TF GRADE'],
+ trans:{XONUG:['TF XONUG'],AKPEN:['TF AKPEN'],GIKLU:['TF GIKLU']}},
+{id:'ponlu1a',k:'SID',n:'PONLU 1A / SAVLU 1A RWY 15',rwy:'15',
+ com:['DER RWY33','CA 134.55 +4000'],
+ trans:{PONLU:['DF PONLU R'],SAVLU:['DF SAVLU R']}},
+{id:'kigat1b',k:'SID',n:'KIGAT 1B RWY 33',rwy:'33',
+ com:['DER RWY15','CA 299.56 +3500','DF KIGAT -8000 L'],
+ trans:{EVSUP:['TF CT157 +11000','TF EVSUP'],PONLU:['TF CT156 +12000','TF SAVLU','TF PONLU'],SAVLU:['TF CT156 +12000','TF SAVLU']}},
+{id:'gilno1b',k:'SID',n:'GILNO 1B RWY 33',rwy:'33',
+ com:['DER RWY15','CF CT151 299.55 +5500','TF CT154 -12000','TF GILNO'],
+ trans:{GEGOB:['TF GEGOB'],PAPIP:['TF PAPIP']}},
+{id:'ispep1b',k:'SID',n:'ISPEP 1B RWY 33',rwy:'33',
+ com:['DER RWY15','CF CT151 299.55 +5500','TF ISPEP'],
+ trans:{AKPEN:['TF AKPEN'],XONUG:['TF XONUG'],GIKLU:['TF GIKLU'],EDVEB:['TF CT152 +16000','TF CT153 +18000','TF EDVEB']}},
+{id:'grade1d',k:'SID',n:'GRADE 1D RWY 11',rwy:'11',
+ com:['DER RWY29','CA 91.75 +4000','DF CT126 +8000 L','TF CT127 +12000','TF GRADE'],
+ trans:{XONUG:['TF XONUG'],GIKLU:['TF GIKLU'],AKPEN:['TF AKPEN']}},
+{id:'edveb1d',k:'SID',n:'EDVEB 1D RWY 11',rwy:'11',
+ com:['DER RWY29','CF CT123 92.09 +8000','TF CT124 +16000','TF EDVEB']},
+{id:'gilno1e',k:'SID',n:'GILNO 1E RWY 29',rwy:'29',
+ com:['DER RWY11','CA 271.76 +3500','DF CT151 +5500 R','TF CT154 -12000','TF GILNO'],
+ trans:{PAPIP:['TF PAPIP'],GEGOB:['TF GEGOB']}},
+{id:'kigat1e',k:'SID',n:'KIGAT 1E RWY 29',rwy:'29',
+ com:['DER RWY11','CA 271.76 +3500','DF KIGAT -8000 L'],
+ trans:{EVSUP:['TF CT157 +11000','TF EVSUP'],PONLU:['TF CT156 +12000','TF SAVLU','TF PONLU'],SAVLU:['TF CT156 +12000','TF SAVLU']}},
+{id:'ispep1e',k:'SID',n:'ISPEP 1E RWY 29',rwy:'29',
+ com:['DER RWY11','CA 271.76 +3500','DF CT151 +5500 R','TF ISPEP'],
+ trans:{AKPEN:['TF AKPEN'],XONUG:['TF XONUG'],GIKLU:['TF GIKLU'],EDVEB:['TF CT152 +16000','TF CT153 +18000','TF EDVEB']}},
+];
+const RWYELEV={RWY15:2972,RWY33:2987,RWY11:2974,RWY29:2964};
+
+const FT=0.3048, NM=1852, D2R=Math.PI/180;
+// ---------- local frame (NM) centred on VOR CTB ----------
+const dms=s=>{const [d,m,x]=s.split(':').map(Number);return d+m/60+x/3600};
+const O0={lat:-dms('25:31:55.31'),lon:-dms('49:10:03.59')}, KX=60*Math.cos(O0.lat*D2R);
+const toLL=(x,y)=>({lon:O0.lon+x/KX,lat:O0.lat+y/60});
+const fromLL=(lat,lon)=>({x:(lon-O0.lon)*KX,y:(lat-O0.lat)*60});
+const FIX={}; FIXSTR.trim().split('\n').forEach(l=>{const [n,a,b]=l.trim().split(/\s+/);FIX[n]=fromLL(-dms(a),-dms(b))});
+const dirv=b=>({x:Math.sin(b*D2R),y:Math.cos(b*D2R)});
+const brg=(a,b)=>(Math.atan2(b.x-a.x,b.y-a.y)/D2R+360)%360;
+const dist=(a,b)=>Math.hypot(b.x-a.x,b.y-a.y);
+const ang=d=>((d+540)%360)-180;
+const G_UP=400, G_DN=300, RT=1.3, CAP=24000;
+
+// ---------- leg parser ----------
+function parseLeg(s){
+  const t=s.trim().split(/\s+/), L={t:t[0]};
+  for(const k of t.slice(1)){
+    if(/^[LR]$/.test(k)) L.dir=k;
+    else if(/^(IAF|IF|FAF|MAHF|SDF)$/.test(k)) L.role=k;
+    else if(/^\d+\.\d+$/.test(k)) L.crs=+k;
+    else if(/^B\d+\/\d+$/.test(k)){const [h,l]=k.slice(1).split('/').map(Number);L.alt={c:'B',v:l,hi:h}}
+    else if(/^[+\-@R]?\d{4,5}$/.test(k)){const c=/^\d/.test(k)?'@':k[0];L.alt={c,v:+k.replace(/^[+\-@R]/,'')}}
+    else {L.fict=k.endsWith('*');L.fix=k.replace('*','')}
+  }
+  return L;
+}
+const altTxt=a=>!a?'':a.c==='+'?`≥${a.v}'`:a.c==='-'?`≤${a.v}'`:a.c==='B'?`${a.v}'–${a.hi}'`:`${a.v}'`;
+
+// ---------- flight-path simulator ----------
+// st = {x,y,h,alt}. Each leg appends points {x,y,alt,fix?,lab?}. Altitude per leg: forward (IAC/SID) or filled later (STAR).
+function sim(legs, st0, mode){
+  let st=st0?{...st0}:null; const pts=[]; let pendVI=null;
+  const push=(p,extra)=>{pts.push({x:p.x,y:p.y,alt:p.alt??NaN,...(extra||{})})};
+  const turnTo=(target,dir,isHdg)=>{ // turn on radius RT until heading points at target (or equals heading)
+    let n=0, sign=null;
+    while(n++<70){
+      const want=isHdg?target:brg(st,target), d=ang(want-st.h);
+      if(Math.abs(d)<4){st.h=want;break}
+      if(sign==null) sign=dir?(dir==='R'?1:-1):Math.sign(d);
+      const c={x:st.x+RT*dirv(st.h+90*sign).x,y:st.y+RT*dirv(st.h+90*sign).y};
+      st.h=(st.h+6*sign+360)%360; const v=dirv(st.h-90*sign);
+      st.x=c.x+RT*v.x; st.y=c.y+RT*v.y; push(st);
+      if(!isHdg && dist(st,target)<RT*0.6) break;
+    }
+  };
+  const goTo=(p)=>{st.h=brg(st,p);st.x=p.x;st.y=p.y;};
+  for(const s of legs){
+    const L=parseLeg(s), F=L.fix?FIX[L.fix]:null; if(L.fix&&!F) throw new Error("fix "+L.fix+" in "+s); if(/^(TF|CF|DF|IF|LTP|AF|HM|DER)$/.test(L.t)&&!F) throw new Error("no fix: "+s); const i0=pts.length, a0=st?st.alt:NaN, p0=st?{x:st.x,y:st.y}:null, wasDer=!!(st&&st.der); if(st) delete st.der;
+    const tag={fix:L.fix,fict:L.fict,altc:L.alt,role:L.role};
+    if(L.t==='DER'){st={...F,h:0,alt:RWYELEV[L.fix]+35,der:true};push(st,{fix:L.fix,fict:true});continue}
+    if(L.t==='IF'){ if(!st){st={...F,h:0,alt:L.alt?L.alt.v:NaN};push(st,tag);continue} goTo(F);push(st,tag); }
+    else if(L.t==='TF'||L.t==='LTP'){goTo(F);push(st,tag)}
+    else if(L.t==='CF'){
+      if(pendVI!=null && L.crs!=null){ // intercept the inbound course from the current heading
+        const u=dirv(st.h), w=dirv(L.crs), dx=F.x-st.x, dy=F.y-st.y, den=u.x*w.y-u.y*w.x;
+        if(Math.abs(den)>1e-3){const sP=(dx*w.y-dy*w.x)/den; if(sP>0){st.x+=u.x*sP;st.y+=u.y*sP;push(st)}}
+        pendVI=null; turnTo(F,null); goTo(F); push(st,tag);
+      } else { if(L.dir&&!wasDer) turnTo(F,L.dir); goTo(F); push(st,tag) }
+    }
+    else if(L.t==='DF'){turnTo(F,L.dir);goTo(F);push(st,tag)}
+    else if(L.t==='CA'){
+      if(!wasDer&&Math.abs(ang(L.crs-st.h))>4) turnTo(L.crs,L.dir,true); st.h=L.crs;
+      const d=Math.max(0.4,(L.alt.v-(isNaN(st.alt)?L.alt.v:st.alt))/G_UP);
+      st.x+=dirv(L.crs).x*d; st.y+=dirv(L.crs).y*d; push(st);
+    }
+    else if(L.t==='VI'){turnTo(L.crs,L.dir,true);st.h=L.crs;pendVI=L.crs;if(pts.length===i0)continue}
+    else if(L.t==='AF'){ // DME arc around VOR CTB
+      const N=FIX.CTB, r0=dist(N,st), r1=dist(N,F), b0=brg(N,st), b1=brg(N,F);
+      let sw=b1-b0; if(L.dir==='R'){while(sw<0)sw+=360}else{while(sw>0)sw-=360}
+      const n=Math.max(4,Math.ceil(Math.abs(sw)/3));
+      for(let k=1;k<=n;k++){const b=b0+sw*k/n, r=r0+(r1-r0)*k/n, v=dirv(b);st.x=N.x+v.x*r;st.y=N.y+v.y*r;push(st)}
+      st.h=(b1+(L.dir==='R'?90:-90)+360)%360; pts[pts.length-1]={...pts[pts.length-1],...tag};
+    }
+    else if(L.t==='HM'){ // racetrack: inbound course, 1-minute legs (~3 NM), turn L/R
+      const s=L.dir==='R'?1:-1, u=dirv(L.crs), l=dirv(L.crs+90*s), r=1.0, Lg=3;
+      if(dist(st,F)>0.05){goTo(F);push(st,tag)}
+      const arc=(c,start)=>{const a0=Math.atan2(start.y-c.y,start.x-c.x);for(let k=1;k<=18;k++){const a=a0-s*Math.PI*k/18;push({x:c.x+r*Math.cos(a),y:c.y+r*Math.sin(a)})}};
+      const F2={x:F.x+2*r*l.x,y:F.y+2*r*l.y}, G={x:F.x-Lg*u.x,y:F.y-Lg*u.y};
+      arc({x:F.x+r*l.x,y:F.y+r*l.y},F); push({x:F2.x-Lg*u.x,y:F2.y-Lg*u.y});
+      arc({x:G.x+r*l.x,y:G.y+r*l.y},{x:F2.x-Lg*u.x,y:F2.y-Lg*u.y}); push(F,{...tag,role:'MAHF',hold:true});
+      st={...F,h:L.crs,alt:st.alt};
+      pts.slice(i0).forEach(p=>p.ph='hold');
+    }
+    // ---- altitude along this leg
+    if(mode==='STAR'){ if(pts.length) pts[pts.length-1].altc=L.alt; continue }
+    let len=0; const seg=pts.slice(i0); let prev=p0||seg[0];
+    const cum=seg.map(p=>{len+=dist(prev,p);prev=p;return len});
+    let tgt=a0;
+    if(L.t==='HM') tgt=L.alt?L.alt.v:a0;
+    else if(mode==='IAC') tgt=L.alt?L.alt.v:a0;
+    else { const base=a0+G_UP*len; tgt=!L.alt?Math.min(base,CAP):L.alt.c==='+'?Math.max(base,L.alt.v):L.alt.c==='-'?Math.min(base,L.alt.v):L.alt.v;
+      if(L.t==='CA') tgt=L.alt.v; tgt=Math.min(tgt,CAP); }
+    if(L.t==='HM'){seg.forEach(p=>p.alt=tgt)} else seg.forEach((p,k)=>p.alt=a0+(tgt-a0)*(len?cum[k]/len:1));
+    st.alt=tgt;
+  }
+  return {pts,st};
+}
+function fillDescent(pts){ // STAR: back-fill altitudes from the IAF, 300 ft/NM, honouring constraints
+  for(let i=pts.length-1;i>=0;i--){
+    let a = i===pts.length-1 ? (pts[i].altc?pts[i].altc.v:7000) : pts[i+1].alt+G_DN*dist(pts[i],pts[i+1]);
+    const c=pts[i].altc; if(c){ if(c.c==='+')a=Math.max(a,c.v); else if(c.c==='-')a=Math.min(a,c.v); else if(c.c==='B')a=Math.min(Math.max(a,c.v),c.hi); else a=c.v; }
+    pts[i].alt=Math.min(a,CAP);
+  }
+}
+
+// ---------- build every procedure into pieces + flyable routes ----------
+const PAL=['#ff4fe6','#ffd447','#5ec8ff','#7dff6b','#ff8c42','#c58bff','#ff5c7a','#3ef0d0','#f1ff5c','#6f9bff','#ffa8e2','#a8ff42','#ffb35c','#42d4ff','#ff7ad1','#9cff9c'];
+let pal=0;
+const BUILT=PROCS.map(P=>{
+  const color=PAL[pal++%PAL.length], pieces=[], routes=[];
+  const trans=P.trans||{};
+  if(P.k==='IAC'){
+    const fin=sim(P.fin,null,'IAC'); fin.pts.forEach(p=>p.ph=p.ph||'final');
+    const maStart={...fin.st,alt:fin.st.alt+150};
+    const ma=sim(P.ma,maStart,'IAC'); ma.pts.forEach(p=>p.ph=p.ph||'ma');
+    ma.pts.unshift({...fin.pts[fin.pts.length-1],ph:'ma',alt:maStart.alt,fix:null});
+    pieces.push({key:'fin',pts:fin.pts,ph:'final'},{key:'ma',pts:ma.pts,ph:'ma'});
+    for(const [tn,legs] of Object.entries(trans)){
+      const t=sim(legs,null,'IAC'); t.pts.forEach(p=>p.ph='trans'); t.pts[0].role='IAF';
+      pieces.push({key:'t_'+tn,pts:t.pts,ph:'trans'});
+      routes.push({name:'via '+tn,keys:['t_'+tn,'fin'],ma:'ma'});
+    }
+    fin.pts[0].role=fin.pts[0].role||'IF';
+  } else if(P.k==='SID'){
+    const com=sim(P.com,null,'SID'); com.pts.forEach(p=>p.ph='sid'); pieces.push({key:'com',pts:com.pts,ph:'sid'});
+    const tt=Object.entries(trans);
+    if(!tt.length) routes.push({name:P.n,keys:['com']});
+    for(const [tn,legs] of tt){const t=sim(legs,com.st,'SID');t.pts.forEach(p=>p.ph='sid');t.pts.unshift({...com.pts[com.pts.length-1],fix:null});
+      pieces.push({key:'t_'+tn,pts:t.pts,ph:'sid'});routes.push({name:'→ '+tn,keys:['com','t_'+tn]})}
+  } else {
+    const tt=Object.entries(trans);
+    if(!tt.length){const com=sim(P.com,null,'STAR');fillDescent(com.pts);com.pts.forEach(p=>p.ph='star');pieces.push({key:'com',pts:com.pts,ph:'star'});routes.push({name:P.n,keys:['com']})}
+    else{
+      let comPts=null;
+      for(const [tn,legs] of tt){
+        const t=sim(legs,null,'STAR'), c=sim(P.com,t.st,'STAR'), all=t.pts.concat(c.pts); fillDescent(all); all.forEach(p=>p.ph='star');
+        const tp=all.slice(0,t.pts.length), cp=[tp[tp.length-1],...all.slice(t.pts.length)];
+        if(!comPts){comPts=cp;pieces.push({key:'com',pts:cp,ph:'star'})}
+        pieces.push({key:'t_'+tn,pts:tp,ph:'star'}); routes.push({name:'via '+tn,keys:['t_'+tn,'com']});
+      }
+    }
+  }
+  return {...P,color,pieces,routes};
+});
+
+
+// ===== Fly-by turn anticipation (ARINC 424 style): round each corner with an arc tangent to both legs =====
+// Radius from speed and a 25° bank: R = V² / (g·tan25°). Fly-over points (threshold / runway, hold) keep their corner.
+const KTPH={trans:180,final:150,ma:170,hold:180,sid:210,star:250};
+const turnR=ph=>{const v=(KTPH[ph]||180)*0.5144;return v*v/(9.81*Math.tan(25*D2R))/NM};
+function smoothPath(src){
+  if(src.length<3) return src.slice();
+  const out=[src[0]];
+  for(let i=1;i<src.length-1;i++){
+    const a=out[out.length-1], b=src[i], c=src[i+1];
+    const flyOver = b.ph==='hold'||c.ph==='hold'||(b.fix&&/^RWY/.test(b.fix))||(b.ph==='final'&&c.ph==='ma');
+    const d1=dist(a,b), d2=dist(b,c);
+    if(flyOver||d1<1e-4||d2<1e-4){out.push(b);continue}
+    const h1=brg(a,b), h2=brg(b,c), dh=ang(h2-h1), ad=Math.abs(dh);
+    if(ad<8||ad>175){out.push(b);continue}
+    let R=turnR(b.ph), L=R*Math.tan(ad/2*D2R); const Lmax=0.45*Math.min(d1,d2);
+    if(L>Lmax){L=Lmax;R=L/Math.tan(ad/2*D2R)}
+    const u1=dirv(h1), u2=dirv(h2), s=Math.sign(dh); // s>0: right turn
+    const E={x:b.x-u1.x*L,y:b.y-u1.y*L}, X={x:b.x+u2.x*L,y:b.y+u2.y*L};
+    const aE=a.alt+(b.alt-a.alt)*(d1-L)/d1, aX=b.alt+(c.alt-b.alt)*L/d2;
+    const n=Math.max(3,Math.ceil(ad/5)), cen={x:E.x+dirv(h1+90*s).x*R,y:E.y+dirv(h1+90*s).y*R};
+    for(let k=0;k<=n;k++){
+      const hk=h1+dh*k/n, v=dirv(hk-90*s), t=k/n;
+      const p={x:cen.x+v.x*R,y:cen.y+v.y*R,alt:aE+(aX-aE)*t,ph:b.ph};
+      if(k===Math.round(n/2)) Object.assign(p,{fix:b.fix,fict:b.fict,altc:b.altc,role:b.role});
+      out.push(p);
+    }
+  }
+  out.push(src[src.length-1]);
+  return out;
+}
+function rawRoute(P,r,withMA){const keys=r.keys.concat(r.ma&&withMA?[r.ma]:[]);let out=[];
+  keys.forEach(k=>{const pc=P.pieces.find(x=>x.key===k);out=out.length?out.concat(pc.pts.slice(1)):out.concat(pc.pts)});return out}
+const RCACHE=new Map();
+function routeOf(P,r,withMA){const k=P.id+'|'+r.name+'|'+(withMA?1:0);if(!RCACHE.has(k))RCACHE.set(k,smoothPath(rawRoute(P,r,withMA)));return RCACHE.get(k)}
+// split all routes of a procedure into runs that were not drawn yet (shared legs drawn once)
+function drawRuns(P){
+  const seen=new Set(), key=p=>p.x.toFixed(4)+','+p.y.toFixed(4), runs=[];
+  P.routes.forEach(r=>{
+    const pts=routeOf(P,r,true); let run=[];
+    const flush=()=>{if(run.length>1)runs.push(run);run=[]};
+    for(let i=1;i<pts.length;i++){
+      const a=pts[i-1],b=pts[i],sk=key(a)+'>'+key(b);
+      const brk=run.length&&(b.ph!==run[run.length-1].ph);
+      if(seen.has(sk)){flush();continue}
+      seen.add(sk);
+      if(brk){const last=run[run.length-1];flush();run=[last]}
+      if(!run.length) run.push(a);
+      run.push(b);
+    }
+    flush();
+  });
+  return runs;
+}
+
+// ===== Shared panel: runway filter → APP/STAR/SID → procedure → fix (transition) =====
+// Needs from the renderer: visible (Set), applyVis(), drawProf(), esc(), and optional halt().
+const RWYSET={'15':['15'],'33':['33'],'all':['15','33','11','29']};
+const UI={rwy:'15',cat:'IAC'};
+let SEL=null; // {P,r}
+const CATN={IAC:'aproximação(ões)',STAR:'chegada(s) STAR',SID:'saída(s) SID'};
+const routePts=()=>SEL&&SEL.r?routeOf(SEL.P,SEL.r,document.getElementById('withMA').checked&&SEL.P.k==='IAC'):[];
+function inRwy(P){return RWYSET[UI.rwy].includes(P.rwy)}
+const sortedRoutes=P=>P.routes.slice().sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
+function updSelBox(){
+  const sb=document.getElementById('selBox'),fb=document.getElementById('fly'),bx=document.querySelector('.flybox');if(bx)bx.style.display=SEL?'':'none';
+  if(!SEL){sb.innerHTML='<span style="color:#9aa7b6">Escolha a pista → APP/STAR/SID → um procedimento → o fixo</span>';fb.disabled=true;fb.style.opacity=.45;return}
+  const {P,r}=SEL;
+  if(!r){fb.disabled=true;fb.style.opacity=.45;sb.innerHTML=`<span class="sw" style="background:${P.color}"></span><b>${esc(P.n)}</b> · <span style="color:#ffd447">escolha a transição abaixo</span>`;return}
+  fb.disabled=false;fb.style.opacity='';
+  sb.innerHTML=`<span class="sw" style="background:${P.color}"></span><b>${esc(P.n)}</b>${r.name===P.n?'':' · '+esc(r.name)}`;
+}
+function clearSel(){
+  SEL=null; if(typeof halt==='function')halt();
+  const s=document.getElementById('psvg'); if(s)s.innerHTML='';
+  document.getElementById('maRow').style.display='none'; updSelBox();
+}
+function selectRoute(P,r){
+  if(typeof halt==='function')halt();
+  const same=SEL&&SEL.P===P; UI.cat=P.k;
+  if(!same)visible.clear();  // selecting a procedure hides all the others
+  SEL={P,r:r||(P.routes.length===1?P.routes[0]:null)}; visible.add(P.id); applyVis();  // no default transition
+  document.getElementById('maRow').style.display=P.k==='IAC'?'':'none';
+  updSelBox(); renderList(); drawProf();
+}
+function showCat(){
+  visible.clear(); if(UI.cat)BUILT.forEach(P=>{if(P.k===UI.cat&&inRwy(P))visible.add(P.id)}); applyVis();
+  if(SEL&&!(SEL.P.k===UI.cat&&inRwy(SEL.P)))clearSel(); renderList();
+}
+function renderList(){
+  const box=document.getElementById('plist');
+  document.querySelectorAll('[data-c]').forEach(b=>b.classList.toggle('on',b.dataset.c===UI.cat));
+  if(!UI.cat){box.innerHTML='';box.style.display='none';return}
+  const list=BUILT.filter(P=>P.k===UI.cat&&inRwy(P)).sort((a,b)=>a.n.localeCompare(b.n,'pt-BR',{numeric:true}));
+  box.style.display='';
+  const picked=SEL&&SEL.P.k===UI.cat;
+  if(!picked){
+    box.innerHTML=`<div class="lh"><span>${list.length} ${CATN[UI.cat]} · pista ${UI.rwy==='all'?'todas':UI.rwy} · clique em um (na lista ou no mapa)</span></div>`+
+      (list.length?'':'<div style="color:#9aa7b6;padding:6px">Nenhum procedimento para esta pista.</div>')+
+      list.map(P=>`<div class="pi pick" data-pick="${P.id}" style="cursor:pointer"><label class="proc" style="cursor:pointer"><span class="sw" style="background:${P.color}"></span><span class="pn">${esc(P.n)}</span></label></div>`).join('');
+    box.querySelectorAll('[data-pick]').forEach(s=>s.onclick=()=>selectRoute(BUILT.find(x=>x.id===s.dataset.pick)));
+    return;
+  }
+  box.innerHTML=`<div class="lh"><span>${list.length} ${CATN[UI.cat]} · pista ${UI.rwy==='all'?'todas':UI.rwy} · clique em outro para trocar</span></div>`+
+    list.map(P=>{const isSel=SEL.P===P;return `<div class="pi"${isSel?' style="outline:1px solid '+P.color+';border-radius:6px"':' data-pick="'+P.id+'" style="cursor:pointer;opacity:.6"'}><label class="proc" style="cursor:pointer"><span class="sw" style="background:${P.color}"></span><span class="pn">${esc(P.n)}</span></label>
+      ${isSel?`<div class="chips">${sortedRoutes(P).map(r=>`<button class="chip${SEL.r===r?' on':''}" data-pid="${P.id}" data-rn="${esc(r.name)}">${esc(r.name===P.n?'rota única':r.name)}</button>`).join('')}</div>`:''}</div>`}).join('');
+  box.querySelectorAll('[data-p]').forEach(c=>c.onchange=()=>{const P=BUILT.find(x=>x.id===c.dataset.p);
+    if(c.checked){visible.add(P.id);applyVis()}
+    else{visible.delete(P.id);applyVis();if(SEL&&SEL.P===P){clearSel();showCat();return}}renderList()});
+  box.querySelectorAll('[data-pick]').forEach(s=>s.onclick=()=>selectRoute(BUILT.find(x=>x.id===s.dataset.pick)));
+  box.querySelectorAll('[data-allv]').forEach(b=>b.onclick=()=>{const on=b.dataset.allv==='1';list.forEach(P=>(on||P===SEL.P)?visible.add(P.id):visible.delete(P.id));applyVis();renderList()});
+  box.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{const P=BUILT.find(x=>x.id===b.dataset.pid);selectRoute(P,P.routes.find(r=>r.name===b.dataset.rn))});
+}
+function initPanel(){
+  document.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{
+    UI.rwy=b.dataset.r; document.querySelectorAll('[data-r]').forEach(x=>x.classList.toggle('on',x===b));
+    if(SEL&&!inRwy(SEL.P))clearSel(); if(SEL){BUILT.forEach(P=>{if(!inRwy(P))visible.delete(P.id)});applyVis();renderList()} else showCat();
+  });
+  document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{const c=b.dataset.c;if(UI.cat===c&&!SEL){UI.cat=null;visible.clear();applyVis();renderList();return}UI.cat=c;if(SEL)clearSel();showCat()});
+  document.getElementById('withMA').onchange=()=>{if(typeof halt==='function')halt();drawProf()};
+  document.querySelectorAll('[data-r]').forEach(x=>x.classList.toggle('on',x.dataset.r===UI.rwy));
+  clearSel(); showCat();
+}
+
+// ---------- 737-800 drawn only with 3D lines: Google draws lines in their exact colour (no lighting/shading) ----------
+// Body frame in metres: x forward, y right, z up. Each stroke has a real-world width (m) converted to pixels every frame.
+// Aircraft types: dimensions (m) and a simple two-colour scheme (no logos).
+const ACFT_TYPES={
+  b738:{name:'B737-800',len:39.5,dia:3.76,span:35.8,root:8.0,tip:2.1,sweep:12.8,dih:6,fin:7.2,finChord:6.6,stab:14.4,engY:5.2,engR:2.0,engZ:-1.95,winglet:2.4,
+        body:'#ffffff',acc:'#ff6e00',eng:'#ff6e00'},
+  a320:{name:'A320',len:37.6,dia:3.95,span:35.8,root:7.4,tip:1.9,sweep:12.2,dih:5,fin:8.0,finChord:6.2,stab:12.5,engY:5.75,engR:2.1,engZ:-2.05,winglet:2.0,
+        body:'#ffffff',acc:'#1b0088',eng:'#e8114b'},
+  e190:{name:'E190',len:36.2,dia:3.0,span:28.7,root:6.0,tip:1.6,sweep:9.6,dih:5,fin:6.6,finChord:5.2,stab:10.0,engY:4.6,engR:1.8,engZ:-1.75,winglet:1.6,
+        body:'#ffffff',acc:'#0a3d9c',eng:'#0a3d9c'}};
+let ACFT_KIND='b738';try{ACFT_KIND=localStorage.getItem('acftKind')||'b738'}catch(e){}
+if(!ACFT_TYPES[ACFT_KIND])ACFT_KIND='b738';
+function buildStrokes(T){const L=[],W=T.body,O=T.acc,d=Math.tan(T.dih*Math.PI/180),h=T.len/2,r=T.dia/2;
+  const add=(p,wm,c=W)=>L.push({p,wm,c});
+  add([[h-0.2,0,-0.3],[h-1.4,0,-0.2]],T.dia*0.4);
+  add([[h-1.2,0,-0.2],[h-3.0,0,-0.1]],T.dia*0.7);
+  add([[h-2.6,0,-0.05],[-h+8.2,0,0]],T.dia);
+  add([[-h+8.7,0,0.05],[-h+4.1,0,r*0.2]],T.dia*0.8);
+  add([[-h+4.3,0,r*0.2],[-h+1.1,0,r*0.5]],T.dia*0.5);
+  add([[-h+1.3,0,r*0.5],[-h-0.1,0,r*0.7]],T.dia*0.2);
+  add([[h-0.05,0,-0.32],[h-0.5,0,-0.28]],T.dia*0.27,O);
+  const half=T.span/2,xr=T.root*0.52;                       // wing root leading edge slightly ahead of the CG
+  for(const s of [1,-1]){
+    const z0=-r*0.58,z1=z0+(half-r)*d,n=7;
+    for(let i=0;i<n;i++){const f=(i+.5)/n;
+      add([[xr-T.root*f,(r+0.1)*s,z0],[xr-T.sweep-T.tip*f,(half-0.9)*s,z1]],T.root/n*1.35)}
+    add([[xr-T.sweep-T.tip*0.3,(half-0.85)*s,z1],[xr-T.sweep-T.tip*0.9,(half-0.45)*s,z1+T.winglet]],0.9,O);
+    const sx=-h+5.3,sh=T.stab/2;
+    for(let i=0;i<3;i++){const f=(i+.5)/3;
+      add([[sx-4.3*f,1.1*s,r*0.48],[sx-4.0-1.2*f,sh*s,r*0.48+(sh-1.1)*0.1]],1.6)}
+    add([[xr+1.4,T.engY*s,T.engZ],[xr-2.6,T.engY*s,T.engZ]],T.engR,T.eng);
+  }
+  const fx=-h+7.0;
+  for(let i=0;i<4;i++){const f=(i+.5)/4;
+    add([[fx-T.finChord*f,0,r],[fx-T.finChord*0.73-2.0*f,0,r+T.fin]],T.finChord/4*1.06,O)}
+  return L}
+let ACFT_STROKES=buildStrokes(ACFT_TYPES[ACFT_KIND]);
+function setAircraft(k){ACFT_KIND=k;try{localStorage.setItem('acftKind',k)}catch(e){}
+  ACFT_LN.forEach(rem);ACFT_LN=[];ACFT_STROKES=buildStrokes(ACFT_TYPES[k])}
+let ACFT_LN=[],TRAIL=null,DROP=null,TR=[];
+function camDist(pos){ // distance (m) from the map camera to a point
+  const c=MAP.center||pos,R=MAP.range||5000,t=(MAP.tilt||0)*D2R,h=(MAP.heading||0)*D2R,kx=Math.cos(c.lat*D2R)*111320;
+  const ce=-Math.sin(h)*R*Math.sin(t),cn=-Math.cos(h)*R*Math.sin(t),cu=(c.altitude||0)+R*Math.cos(t);
+  const pe=(pos.lng-c.lng)*kx,pn=(pos.lat-c.lat)*111320;return Math.max(50,Math.hypot(pe-ce,pn-cn,pos.altitude-cu))}
+function acftShow(pos,hdg,pitch,roll,sc){
+  const M=M3;
+  if(!ACFT_LN.length)ACFT_LN=ACFT_STROKES.map(l=>new M.Polyline3DElement({altitudeMode:'ABSOLUTE',strokeColor:l.c,strokeWidth:2,drawsOccludedSegments:true}));
+  if(!TRAIL){
+    TRAIL=new M.Polyline3DElement({altitudeMode:'ABSOLUTE',strokeColor:'#ffd447',strokeWidth:3,drawsOccludedSegments:true});
+    DROP=new M.Polyline3DElement({altitudeMode:'ABSOLUTE',strokeColor:'rgba(255,212,71,0.8)',strokeWidth:1.5,drawsOccludedSegments:true});
+  }
+  sc=Math.max(1,Math.min(sc,(pos.altitude-905)/4));
+  const h=hdg*D2R,p=pitch*D2R,b=roll*D2R,sh=Math.sin(h),ch=Math.cos(h),sp=Math.sin(p),cp=Math.cos(p),sb=Math.sin(b),cb=Math.cos(b);
+  const kx=Math.cos(pos.lat*D2R)*111320;
+  const rot=([x,y,z])=>{const y1=y*cb+z*sb,z1=z*cb-y*sb;const x2=x*cp-z1*sp,z2=x*sp+z1*cp;return [(x2*sh+y1*ch)*sc,(x2*ch-y1*sh)*sc,z2*sc]};
+  const toLL=([e,n,z])=>({lat:pos.lat+n/111320,lng:pos.lng+e/kx,altitude:pos.altitude+z});
+  const Hpx=(MAP.clientHeight||innerHeight),mpp=2*camDist(pos)*Math.tan(17*D2R)/Hpx; // metres per pixel at the aircraft
+  ACFT_STROKES.forEach((l,i)=>{const el=ACFT_LN[i];el.path=l.p.map(rot).map(toLL);
+    const w=Math.max(1,Math.min(120,l.wm*sc/mpp));if(Math.abs((el.__w||0)-w)>0.25){el.strokeWidth=w;el.__w=w}add(el)});
+  DROP.path=[pos,{lat:pos.lat,lng:pos.lng,altitude:905}]; add(DROP);
+  const last=TR[TR.length-1]; if(!last||Math.abs(last.lat-pos.lat)+Math.abs(last.lng-pos.lng)>0.0004){TR.push(pos);if(TR.length>1){TRAIL.path=TR;add(TRAIL)}}
+}
+function acftHide(){ACFT_LN.forEach(rem);[TRAIL,DROP].forEach(e=>e&&rem(e));TR=[]}
+
+// ===== Google Maps 3D rendering (Maps JavaScript API · maps3d) =====
+const LL=p=>{const g=toLL(p.x,p.y);return {lat:g.lat,lng:g.lon,altitude:(p.alt||0)*FT}};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const hexA=(h,a)=>{const n=parseInt(h.slice(1),16);return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`};
+let MAP, M3={};
+const ENT={}, fixEnt=new Map(), ILSV={}, visible=new Set();
+const add=el=>{if(!el.isConnected)MAP.append(el)}, rem=el=>{if(el.isConnected)el.remove()};
+
+async function start3D(){
+  M3=await google.maps.importLibrary('maps3d');
+  const {Map3DElement,Polyline3DElement,Polygon3DElement,Marker3DElement}=M3;
+  MAP=new Map3DElement({center:{lat:O0.lat,lng:O0.lon,altitude:900},range:70000,tilt:55,heading:0,mode:'HYBRID',defaultUIHidden:false});
+  document.getElementById('map').append(MAP);
+  // In follow mode Google's wheel zoom fights the per-frame re-centering (it zooms toward the cursor), so handle the wheel ourselves:
+  // wheel up = zoom in, wheel down = zoom out, always around the aircraft.
+  document.getElementById('map').addEventListener('wheel',e=>{
+    if(!FLY.active)return;
+    e.preventDefault();e.stopImmediatePropagation();
+    const f=Math.pow(1.0015,e.deltaY*(e.deltaMode===1?33:1));
+    MAP.range=Math.max(120,Math.min(300000,(MAP.range||5000)*f));
+  },{capture:true,passive:false});
+  const curtain=(path,fill)=>{const W=4,L=[],R=[];
+    for(let i=0;i<path.length;i++){const a=path[Math.max(0,i-1)],b=path[Math.min(path.length-1,i+1)];
+      const kx=Math.cos(path[i].lat*Math.PI/180);let dx=(b.lng-a.lng)*kx,dy=b.lat-a.lat;const n=Math.hypot(dx,dy)||1;dx/=n;dy/=n;
+      const d=W/111320; L.push({lat:path[i].lat+dx*d,lng:path[i].lng-dy*d/kx,altitude:path[i].altitude});R.push({lat:path[i].lat-dx*d,lng:path[i].lng+dy*d/kx,altitude:path[i].altitude})}
+    return new Polygon3DElement({path:L.concat(R.reverse()),altitudeMode:'ABSOLUTE',extruded:true,fillColor:fill,strokeColor:'rgba(0,0,0,0)',strokeWidth:0,drawsOccludedSegments:false})};
+  const line=(path,color,width,o={})=>new Polyline3DElement({path,strokeColor:color,strokeWidth:width,altitudeMode:'ABSOLUTE',drawsOccludedSegments:true,...o});
+  const marker=(pos,text,o={})=>new Marker3DElement({position:pos,altitudeMode:'ABSOLUTE',label:text,sizePreserved:true,drawsWhenOccluded:true,...o});
+
+  // runways (ground rectangles 45 m wide)
+  [['RWY15','RWY33'],['RWY11','RWY29']].forEach(([a,b])=>{const A=FIX[a],B=FIX[b],h=brg(A,B),w=0.0225/1.852*1000/1000,v=dirv(h+90);
+    const q=[{x:A.x+v.x*w,y:A.y+v.y*w},{x:B.x+v.x*w,y:B.y+v.y*w},{x:B.x-v.x*w,y:B.y-v.y*w},{x:A.x-v.x*w,y:A.y-v.y*w}].map(p=>{const g=toLL(p.x,p.y);return {lat:g.lat,lng:g.lon}});
+    MAP.append(new Polygon3DElement({path:q,altitudeMode:'CLAMP_TO_GROUND',fillColor:'#ffffffee',strokeColor:'#ffffff',strokeWidth:1}))});
+
+  // procedures
+  BUILT.forEach(P=>{
+    const list=ENT[P.id]=[];
+    drawRuns(P).forEach(run=>{
+      const ph=run[run.length-1].ph, path=run.map(LL), ma=ph==='ma'||ph==='hold', clr=ma?'#35f0c8':P.color;
+      if(ph==='final'&&P.ils)return;   // ILS final: the volume's edges replace the centre line and its curtain
+      {const PL=M3.Polyline3DInteractiveElement||Polyline3DElement;
+       const el=new PL({path,strokeColor:clr,strokeWidth:ph==='final'?7:ma?3:4,altitudeMode:'ABSOLUTE',drawsOccludedSegments:true,outerColor:'#000000',outerWidth:.25});
+       el.addEventListener('gmp-click',ev=>{try{ev.stopPropagation&&ev.stopPropagation()}catch(e){};if(!(SEL&&SEL.P===P))selectRoute(P)});
+       list.push(el);}
+      if(ph!=='hold') list.push(curtain(path,hexA(P.color,P.k==='IAC'?(ph==='final'?.26:.2):.14)));
+    });
+    P.pieces.forEach(pc=>{
+      pc.pts.forEach(p=>{ if(!p.fix||p.fict||/^RWY/.test(p.fix)) return;
+        const txt=(p.role?p.role+' ':'')+p.fix+(p.altc?' '+altTxt(p.altc):''), key=p.fix+'|'+Math.round(p.alt/50);
+        if(fixEnt.has(key)){const f=fixEnt.get(key); if(p.role&&!f.role){f.role=p.role;f.el.label=txt}}
+        else fixEnt.set(key,{el:marker(LL(p),txt,{extruded:true}),users:new Set(),role:p.role});
+        fixEnt.get(key).users.add(P.id);
+      });
+    });
+  });
+
+  // ILS volumes
+  const ilsVolume=(thrK,oppK,crsT,elev,tch)=>{
+    const ents=[], back=crsT+180, thr=FIX[thrK], tanD=a=>Math.tan(a*D2R), slope=NM/FT*tanD(3);
+    const along=d=>({x:thr.x+dirv(back).x*d,y:thr.y+dirv(back).y*d});
+    const rwyLen=dist(thr,FIX[oppK]), dLoc=-(rwyLen+300/NM), dTD=-tch/slope;
+    const half=d=>(d-dLoc)*tanD(2.4), hgt=(d,a)=>elev+Math.max(0,d-dTD)*NM/FT*tanD(a);
+    const P3=(d,s,a)=>{const c=along(d),v=dirv(back+90);return LL({x:c.x+v.x*s*half(d),y:c.y+v.y*s*half(d),alt:hgt(d,a)})};
+    const face=pts=>ents.push(new Polygon3DElement({path:pts,altitudeMode:'ABSOLUTE',fillColor:'rgba(255,79,230,0.06)',strokeColor:'rgba(0,0,0,0)',strokeWidth:0,drawsOccludedSegments:false}));
+    const d0=dTD,d1=10;
+    // no wall fill: polygons hide the aircraft lines behind them; only the edges are drawn
+    // edges only: the 4 long edges + the outer end frame (walls stay a light translucent tint)
+    [[-1,2.3],[1,2.3],[1,3.7],[-1,3.7]].forEach(([s,a])=>ents.push(line([P3(d0,s,a),P3(d1,s,a)],'#ff8cf0',2)));
+    ents.push(line([P3(d1,-1,2.3),P3(d1,1,2.3),P3(d1,1,3.7),P3(d1,-1,3.7),P3(d1,-1,2.3)],'#ff8cf0',2));
+    return ents;
+  };
+  ILSV['15']=ilsVolume('RWY15','RWY33',134.53,2972,54);
+  ILSV['33']=ilsVolume('RWY33','RWY15',314.54,2987,53);
+
+  // conditioned airspaces (AIP ENR 5.1) and spot heights
+  const dmsC=t=>{const m=t.match(/(\d{2,3})(\d{2})(\d{2})([NSEW])/);const v=+m[1]+m[2]/60+m[3]/3600;return /[SW]/.test(m[4])?-v:v};
+  const poly=str=>str.split(' - ').map(p=>{const [a,b]=p.trim().split(/\s+/);return {lat:dmsC(a),lng:dmsC(b)}});
+  const withAlt=(pts,m)=>pts.map(p=>({...p,altitude:m}));
+  const circ=(c,rNM)=>{const o=fromLL(c.lat,c.lng),out=[];for(let a=0;a<360;a+=10){const g=toLL(o.x+rNM*Math.sin(a*D2R),o.y+rNM*Math.cos(a*D2R));out.push({lat:g.lat,lng:g.lon})}return out};
+  const area=(path,alt,mode,clr,txt,inner)=>{MAP.append(new Polygon3DElement({path:withAlt(path,alt*FT),innerPaths:inner?inner.map(h=>withAlt(h,alt*FT)):undefined,
+      altitudeMode:mode,extruded:true,fillColor:hexA(clr,.22),strokeColor:clr,strokeWidth:1,drawsOccludedSegments:true}));
+    const c=path.reduce((a,p)=>({lat:a.lat+p.lat/path.length,lng:a.lng+p.lng/path.length}),{lat:0,lng:0});
+    MAP.append(new Marker3DElement({position:{...c,altitude:alt*FT},altitudeMode:mode,label:txt,sizePreserved:true}))};
+  area(circ(poly('253414S 0492126W')[0],1.08),1000,'RELATIVE_TO_GROUND','#ff3b30',"SBP 591 REPAR · 1000' AGL");
+  area(circ(poly('252114S 0490300W')[0],1/1.852),2000,'RELATIVE_TO_GROUND','#ff3b30',"SBP 541 · 2000' AGL");
+  const P577=poly('252417S 0490418W - 252504S 0490409W - 252522S 0490424W - 252520S 0490515W - 252557S 0490520W - 252558S 0490550W - 252453S 0490601W');
+  const R531=poly('252731S 0490617W - 252203S 0490616W - 252146S 0490214W - 252010S 0490217W - 251842S 0485649W - 251937S 0485411W - 252243S 0485824W - 252457S 0485823W - 252458S 0485648W - 252734S 0485644W');
+  area(R531,3500,'RELATIVE_TO_GROUND','#ff6a3d',"SBR 531 CLUBE DOS 40 · 3500' AGL",[P577]);
+  area(P577,4000,'ABSOLUTE','#ff2d55',"SBP 577 PIRAQUARA · 4000' AMSL");
+  const chartLL=(px,py)=>({lng:-(49+(10+(645-px)/26.2)/60),lat:-(25+(30+(py-724)/28.5)/60)});
+  [[316,430,3628],[455,548,3527],[378,590,3287],[612,752,3032],[628,768,3135],[606,805,3142],[604,836,3267],[1018,684,5091]].forEach(([x,y,a])=>
+    MAP.append(marker({...chartLL(x,y),altitude:a*FT},`▲ ${a}'`)));
+
+  initUI();
+}
+
+// ---------- visibility ----------
+function applyVis(){
+  if(!MAP) return;
+  BUILT.forEach(P=>{const on=visible.has(P.id);ENT[P.id].forEach(e=>on?add(e):rem(e))});
+  fixEnt.forEach(f=>{[...f.users].some(u=>visible.has(u))?add(f.el):rem(f.el)});
+  for(const r of ['15','33']){const on=BUILT.some(P=>P.ils===r&&visible.has(P.id));ILSV[r].forEach(e=>on?add(e):rem(e))}
+  document.querySelectorAll('[data-p]').forEach(c=>c.checked=visible.has(c.dataset.p));
+}
+
+// ---------- UI ----------
+function initUI(){
+  document.getElementById('fly').onclick=()=>{if(!FLY.active)return startFlight(0,false);
+    if(FLY.paused&&FLY.s>=FLY.tot-0.01){FLY.seek=0;FLY.s=0}FLY.paused=!FLY.paused;flyLabel()};
+  document.getElementById('tl').oninput=e=>{const tot=FLY.active?FLY.tot:(PR?PR.tot:0);seek(e.target.value/1000*tot,FLY.active&&!FLY.paused)};
+  {const svg=document.getElementById('psvg');const go=e=>{if(!PR)return;const r=svg.getBoundingClientRect();seek(PR.inv(e.clientX-r.left),FLY.active&&!FLY.paused)};
+   svg.addEventListener('pointerdown',e=>{svg.setPointerCapture(e.pointerId);go(e)});svg.addEventListener('pointermove',e=>{if(e.buttons&1)go(e)})}
+  document.getElementById('stop').onclick=halt;
+  const spd=document.getElementById('spd'),spdv=document.getElementById('spdv');spd.oninput=()=>spdv.textContent='×'+spd.value;
+  const camTog=document.getElementById('camTog');
+  const setCam=f=>{document.getElementById('follow').checked=f;camTog.classList.toggle('north',!f);
+    camTog.title=f?'Câmera atrás do avião — clique para norte para cima':'Norte para cima — clique para câmera atrás do avião';
+    if(FLY.active&&FLY.pos){FLY.camBusy=performance.now()+1300;FLY.stopped=false;MAP.flyCameraTo({endCamera:{center:FLY.pos,range:MAP.range||6000,tilt:MAP.tilt||62,heading:f?(hdgS==null?(MAP.heading||0):hdgS):0},durationMillis:1200})} else if(!f)views.over()};
+  camTog.onclick=()=>setCam(!document.getElementById('follow').checked); setCam(false);  // opens north-up
+  initNav();
+  document.querySelectorAll('[data-ac]').forEach(b=>{b.classList.toggle('on',b.dataset.ac===ACFT_KIND);b.onclick=()=>{setAircraft(b.dataset.ac);
+    document.querySelectorAll('[data-ac]').forEach(x=>x.classList.toggle('on',x===b))}});
+  if(innerWidth<=760)document.getElementById('panel').classList.add('hide');
+  document.getElementById('tog').onclick=()=>document.getElementById('panel').classList.toggle('hide');
+  new ResizeObserver(drawProf).observe(document.getElementById('psvg'));
+  initPanel();
+  setTimeout(()=>views.over(),800);
+}
+
+// ---------- navigation controls (north, rotate, tilt, zoom) ----------
+function initNav(){
+  const c=document.getElementById('nav');
+  const set=(k,v)=>{MAP[k]=v};
+  c.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>{const a=b.dataset.nav,H=MAP.heading||0,T=MAP.tilt||0,Rg=MAP.range||5000;
+    if(a==='n')MAP.flyCameraTo({endCamera:{center:MAP.center,range:Rg,tilt:T,heading:0},durationMillis:600});
+    if(a==='l')set('heading',(H+330)%360); if(a==='r')set('heading',(H+30)%360);
+    if(a==='up')set('tilt',Math.min(88,T+10)); if(a==='dn')set('tilt',Math.max(0,T-10));
+    if(a==='zi')set('range',Math.max(150,Rg/1.6)); if(a==='zo')set('range',Math.min(400000,Rg*1.6))});
+}
+
+// ---------- profile ----------
+let PR=null;
+function drawProf(){
+  const svg=document.getElementById('psvg'); if(!SEL||!SEL.r){svg.innerHTML='';return}
+  const {P,r:RR}=SEL,pts=routePts(),Wd=svg.clientWidth,Hd=svg.clientHeight; if(!Wd||pts.length<2)return;
+  const L=[0];for(let k=1;k<pts.length;k++)L.push(L[k-1]+dist(pts[k-1],pts[k]));const tot=L[L.length-1];
+  const amin=Math.min(...pts.map(p=>p.alt)),amax=Math.max(...pts.map(p=>p.alt));
+  const lo=Math.floor((amin-300)/1000)*1000,hi=Math.ceil((amax+600)/1000)*1000;
+  const pl=52,pr=18,pt=18,pb=24,X=d=>pl+d/tot*(Wd-pl-pr),Y=a=>pt+(hi-a)/(hi-lo)*(Hd-pt-pb);
+  const step=(hi-lo)>8000?4000:(hi-lo)>4000?2000:1000;let s='';
+  for(let a=lo;a<=hi;a+=step)s+=`<line x1="${pl}" x2="${Wd-pr}" y1="${Y(a)}" y2="${Y(a)}" stroke="rgba(255,255,255,.08)"/><text x="${pl-6}" y="${Y(a)+4}" fill="#9aa7b6" font-size="11" text-anchor="end" font-family="B612 Mono">${a}</text>`;
+  let k0=0;const colr=ph=>ph==='ma'||ph==='hold'?'#35f0c8':P.color;
+  for(let k=1;k<=pts.length;k++){if(k===pts.length||pts[k].ph!==pts[k0].ph){const seg=pts.slice(k0,Math.min(k+1,pts.length));
+    s+=`<polyline fill="none" stroke="${colr(pts[k0].ph)}" stroke-width="3" ${pts[k0].ph==='ma'||pts[k0].ph==='hold'?'stroke-dasharray="7 5"':''} points="${seg.map((p,j)=>X(L[k0+j])+','+Y(p.alt)).join(' ')}"/>`;k0=k}}
+  let lastX=-99;pts.forEach((p,k)=>{if(!p.fix||p.fict||p.hold)return;const x=X(L[k]);if(x-lastX<46)return;lastX=x;
+    s+=`<line x1="${x}" x2="${x}" y1="${Y(p.alt)}" y2="${Hd-pb}" stroke="rgba(255,255,255,.25)" stroke-dasharray="3 3"/><text x="${x}" y="${Y(p.alt)-6}" fill="#fff" font-size="11" text-anchor="middle" font-weight="700">${esc(p.fix)}</text>`});
+  s+=`<text x="${Wd-pr}" y="${Hd-6}" fill="#9aa7b6" font-size="11" text-anchor="end">${tot.toFixed(1)} NM · ${esc(P.n)} ${esc(RR.name)}</text><circle id="mk" r="6" fill="#ffd447" stroke="#000" stroke-width="2" style="display:none"/>`;
+  svg.innerHTML=s;PR={X,Y,inv:x=>Math.max(0,Math.min(tot,(x-pl)/(Wd-pl-pr)*tot)),tot};setTL(FLY.active?FLY.s:0,tot)}
+function marker2(d,a){const m=document.querySelector('#mk');if(!m||!PR)return;if(d==null){m.style.display='none';return}m.style.display='';m.setAttribute('cx',PR.X(d));m.setAttribute('cy',PR.Y(a))}
+
+// ---------- camera views ----------
+function fitVisible(){const ps=[];BUILT.filter(P=>visible.has(P.id)).forEach(P=>P.pieces.forEach(pc=>pc.pts.forEach(p=>ps.push(p))));
+  if(!ps.length)ps.push({x:0,y:0,alt:3000});
+  const xs=ps.map(p=>p.x),ys=ps.map(p=>p.y),c={x:(Math.min(...xs)+Math.max(...xs))/2,y:(Math.min(...ys)+Math.max(...ys))/2,alt:3000};
+  const ext=Math.max(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys),4)*NM; return {c:LL(c),ext}}
+const fly=(center,range,tilt,heading)=>MAP.flyCameraTo({endCamera:{center,range,tilt,heading},durationMillis:2000});
+const views={
+  over:()=>{const f=fitVisible();fly(f.c,f.ext*1.5,55,0)},
+  plan:()=>{const f=fitVisible();fly(f.c,f.ext*1.7,0,0)},
+  side:()=>{if(routePts().length<2)return views.over();const pts=routePts(),a=pts[Math.max(0,pts.length-12)],z=pts[pts.length-1];const xs=pts.map(p=>p.x),ys=pts.map(p=>p.y);
+    const c={x:(Math.min(...xs)+Math.max(...xs))/2,y:(Math.min(...ys)+Math.max(...ys))/2,alt:(Math.min(...pts.map(p=>p.alt))+Math.max(...pts.map(p=>p.alt)))/2};
+    const ext=Math.max(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys),4)*NM; fly(LL(c),ext*1.4,84,(brg(a,z)-90+360)%360)}
+};
+
+// ---------- flight ----------
+let anim=null,prevH=null,hdgS=null,bankS=null;
+const KT={trans:180,final:140,ma:160,hold:180,sid:200,star:230};
+const hud=()=>document.getElementById('hud');
+function stopAnim(){if(anim)cancelAnimationFrame(anim);anim=null}
+const FLY={active:false,paused:false,s:0,tot:0,seek:null,camBusy:0};
+function flyLabel(){const b=document.getElementById('fly');b.textContent=!FLY.active?'▶ Voar':FLY.paused?'▶ Continuar':'⏸ Pausar'}
+function setTL(s,tot){const t=document.getElementById('tl'),v=document.getElementById('tlv');if(!t)return;t.value=tot?Math.round(s/tot*1000):0;v.textContent=`${s.toFixed(1)} / ${tot.toFixed(1)} NM`}
+function seek(d,keepPlay){if(!SEL||!SEL.r)return;if(!FLY.active){startFlight(d,!keepPlay);return}FLY.seek=d;FLY.s=d}
+function halt(){stopAnim();acftHide();hud().style.display='none';marker2(null);FLY.active=false;FLY.paused=false;flyLabel();setTL(0,PR?PR.tot:0)}
+function startFlight(startAt=0,paused=false){
+  if(!SEL||routePts().length<2)return;
+  stopAnim(); prevH=null; hdgS=null; bankS=null; const {P,r}=SEL,route=routePts();
+  visible.add(P.id);applyVis();drawProf();
+  acftHide();
+  const L=[0];for(let k=1;k<route.length;k++)L.push(L[k-1]+dist(route[k-1],route[k]));const tot=L[L.length-1];
+  const nextFix=[];let nf=null;for(let k=route.length-1;k>=0;k--){if(route[k].fix&&!route[k].fict)nf=route[k];nextFix[k]=nf}
+  const samp=s=>{let k=1;while(k<L.length-1&&L[k]<s)k++;const t=Math.min(1,Math.max(0,(s-L[k-1])/((L[k]-L[k-1])||1))),a=route[k-1],b=route[k];
+    return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,alt:a.alt+(b.alt-a.alt)*t,ph:b.ph,k,hdg:brg(a,b)}};
+  let lastDraw=0;
+  {const hu=document.getElementById('follow').checked;const p0=LL(samp(Math.min(startAt,tot)));FLY.camBusy=performance.now()+1600;FLY.stopped=false;MAP.flyCameraTo({endCamera:{center:p0,range:6000,tilt:62,heading:hu?brg(route[0],route[Math.min(3,route.length-1)]):0},durationMillis:1500})}
+  let s=Math.min(startAt,tot),last=performance.now(); hud().style.display='block';
+  Object.assign(FLY,{active:true,paused,s,tot,seek:null}); flyLabel();
+  const tick=now=>{
+    const dt=Math.min(.1,(now-last)/1000);last=now;const mult=+document.getElementById('spd').value;
+    if(FLY.seek!=null){s=FLY.seek;FLY.seek=null;hdgS=null;bankS=null}
+    const q=samp(s);if(!FLY.paused){s=Math.min(tot,s+(KT[q.ph]||180)/3600*mult*dt);if(s>=tot){FLY.paused=true;flyLabel()}}
+    FLY.s=s;setTL(s,tot);
+    const q2=samp(Math.min(tot,s+0.05)),dx=Math.hypot(q2.x-q.x,q2.y-q.y)*NM,dz=(q2.alt-q.alt)*FT,pit=dx>0.5?Math.atan2(dz,dx)/D2R:0;
+    // heading and bank from the path's curvature over a short window, then smoothed (roll in/out like ailerons would)
+    const W=0.15,qa=samp(Math.max(0,s-W)),qb=samp(Math.min(tot,s+W)),hA=brg(qa,q),hB=brg(q,qb);
+    const hdgT=brg(qa,qb),Vms=(KT[q.ph]||180)*0.5144,om=(ang(hB-hA)*D2R)/((W*NM)/Vms);
+    const bankT=Math.max(-25,Math.min(25,Math.atan(Vms*om/9.81)/D2R));
+    const al=Math.min(1,dt*mult/1.6);
+    hdgS=hdgS==null?hdgT:(hdgS+ang(hdgT-hdgS)*Math.min(1,dt*mult/0.8)+360)%360;
+    if(bankS==null)bankS=0;{const step=(bankT-bankS)*al,cap=40*dt;bankS+=Math.max(-cap,Math.min(cap,step))} const bank=bankS;
+    const pos=LL(q);
+    const sc=Math.max(1,Math.min(70,(MAP.range||5000)/450));
+    try{acftShow(pos,hdgS,pit+1.5,bank,sc)}catch(e){console.warn(e)}
+    document.getElementById('hAlt').textContent=Math.round(q.alt)+"'";document.getElementById('hDist').textContent=(tot-s).toFixed(1)+' NM';
+    const nx=nextFix[q.k],nt=nx?`próximo ${nx.fix}${nx.altc?' '+altTxt(nx.altc):''}`:'';
+    document.getElementById('hTxt').textContent=({trans:`Transição ${r.name}`,final:`Aproximação final RWY ${P.rwy}`,ma:'Aproximação perdida',hold:'Espera',sid:`Saída ${P.n} ${r.name}`,star:`Chegada ${P.n} ${r.name}`}[q.ph]||'')+(nt?' · '+nt:'');
+    marker2(s,q.alt);
+    FLY.pos=pos;
+    if(now>FLY.camBusy){   // camera follows the aircraft in both modes: behind the tail, or north-up; tilt and zoom stay free
+      const hu=document.getElementById('follow').checked,T=Math.max(hu?25:0,Math.min(85,MAP.tilt||62)),R=MAP.range||6000;
+      if(!FLY.stopped){try{MAP.stopCameraAnimation&&MAP.stopCameraAnimation()}catch(e){}FLY.stopped=true}
+      MAP.center=pos;MAP.heading=hu?hdgS:0;MAP.tilt=T;MAP.range=R;
+      // watchdog: if the map did not take the new centre (Google can ignore property updates), re-centre with a short camera move
+      if(now-(FLY.wd||0)>400){FLY.wd=now;const c=MAP.center;
+        if(c){const off=Math.hypot((c.lat-pos.lat)*111320,(c.lng-pos.lng)*111320*Math.cos(pos.lat*D2R));
+          if(off>Math.max(60,R*0.03)){FLY.camBusy=now+260;FLY.stopped=false;MAP.flyCameraTo({endCamera:{center:pos,heading:hu?hdgS:0,tilt:T,range:R},durationMillis:250})}}}}
+    anim=requestAnimationFrame(tick);
+  };
+  anim=requestAnimationFrame(tick);
+}
+
+// ---------- API key & loader ----------
+(function(){
+  let key=MAPS_KEY; try{key=key||localStorage.getItem('gmapsKey')||''}catch(e){}
+  const q=new URLSearchParams(location.search).get('key'); if(q) key=q;
+  if(!key){ const box=document.getElementById('keybox'); box.style.display='grid';
+    document.getElementById('keyGo').onclick=()=>{const v=document.getElementById('keyIn').value.trim();if(!v)return;try{localStorage.setItem('gmapsKey',v)}catch(e){}location.reload()};
+    return; }
+  (g=>{var h,a,k,p="The Google Maps JavaScript API",c="google",l="importLibrary",q="__ib__",m=document,b=window;b=b[c]||(b[c]={});var d=b.maps||(b.maps={}),r=new Set,e=new URLSearchParams,u=()=>h||(h=new Promise(async(f,n)=>{await (a=m.createElement("script"));e.set("libraries",[...r]+"");for(k in g)e.set(k.replace(/[A-Z]/g,t=>"_"+t[0].toLowerCase()),g[k]);e.set("callback",c+".maps."+q);a.src=`https://maps.${c}apis.com/maps/api/js?`+e;d[q]=f;a.onerror=()=>h=n(Error(p+" could not load."));a.nonce=m.querySelector("script[nonce]")?.nonce||"";m.head.append(a)}));d[l]?console.warn(p+" only loads once. Ignoring:",g):d[l]=(f,...n)=>r.add(f)&&u().then(()=>d[l](f,...n))})({key,v:'weekly'});
+  window.gm_authFailure=()=>{const b=document.getElementById('banner');b.textContent='A chave do Google Maps foi recusada. Confira se a "Maps JavaScript API" está ativa e se o endereço desta página está liberado na chave.';b.style.display='block';
+    try{localStorage.removeItem('gmapsKey')}catch(e){}};
+  start3D().catch(e=>{console.error(e);const b=document.getElementById('banner');b.textContent='Não foi possível abrir o mapa 3D do Google: '+e.message;b.style.display='block'});
+})();
+
+</script>
+</body>
+</html>
